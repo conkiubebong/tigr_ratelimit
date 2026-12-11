@@ -1,0 +1,141 @@
+﻿"""GCRA (generic cell rate algorithm) limiter, behaviorally identical to the Rust
+`governor` crate (MIT, boinkor-net/governor 0.10.4).
+
+All times are integer nanoseconds on a clock the caller owns ("now_ns"). Nothing here
+reads a real clock, so every decision is a pure function of the call sequence.
+"""
+
+ALLOWED: int = 0
+INSUFFICIENT: int = -1
+
+
+class Gcra:
+    """One GCRA state: `burst` cells may pass at once, then one cell per `period_ns`.
+
+    `check` returns ALLOWED (0) and records the cells, or the number of nanoseconds
+    to wait (> 0) without recording anything, or INSUFFICIENT (-1) when `n` exceeds
+    the burst and could never pass.
+    """
+
+    period_ns: int
+    burst: int
+    tau_ns: int
+    tat_ns: int
+    has_tat: bool
+
+    def __init__(self, period_ns: int, burst: int = 1) -> None:
+        if period_ns < 1:
+            raise ValueError("period_ns must be at least 1")
+        if burst < 1:
+            raise ValueError("burst must be at least 1")
+        self.period_ns = period_ns
+        self.burst = burst
+        self.tau_ns = period_ns * (burst - 1)
+        self.tat_ns = 0
+        self.has_tat = False
+
+    def peek(self, now_ns: int, n: int = 1) -> int:
+        """Like `check` but never changes the state."""
+        if n < 1:
+            raise ValueError("n must be at least 1")
+        extra: int = self.period_ns * (n - 1)
+        if extra > self.tau_ns:
+            return -1
+        tat: int = now_ns
+        if self.has_tat:
+            tat = self.tat_ns
+        earliest: int = tat + extra - self.tau_ns
+        if earliest < 0:
+            earliest = 0
+        if now_ns < earliest:
+            return earliest - now_ns
+        return 0
+
+    def check(self, now_ns: int, n: int = 1) -> int:
+        """Try to pass `n` cells at `now_ns`: 0 allowed, > 0 wait in ns, -1 never fits."""
+        w: int = self.peek(now_ns, n)
+        if w != 0:
+            return w
+        tat: int = now_ns
+        if self.has_tat:
+            tat = self.tat_ns
+        base: int = tat
+        if now_ns > base:
+            base = now_ns
+        self.tat_ns = base + self.period_ns * n
+        self.has_tat = True
+        return 0
+
+    def allow(self, now_ns: int, n: int = 1) -> bool:
+        """True when `n` cells passed (and were recorded)."""
+        return self.check(now_ns, n) == 0
+
+    def idle_at(self, now_ns: int) -> bool:
+        """True when the state equals a fresh limiter at `now_ns` (it may be dropped)."""
+        return (not self.has_tat) or self.tat_ns <= now_ns
+
+    def reset(self) -> None:
+        """Forget all history."""
+        self.tat_ns = 0
+        self.has_tat = False
+
+
+class KeyedGcra:
+    """A family of GCRA states with the same quota, one per string key."""
+
+    period_ns: int
+    burst: int
+    tau_ns: int
+    tats: dict[str, int]
+
+    def __init__(self, period_ns: int, burst: int = 1) -> None:
+        if period_ns < 1:
+            raise ValueError("period_ns must be at least 1")
+        if burst < 1:
+            raise ValueError("burst must be at least 1")
+        self.period_ns = period_ns
+        self.burst = burst
+        self.tau_ns = period_ns * (burst - 1)
+        self.tats = {}
+
+    def check(self, key: str, now_ns: int, n: int = 1) -> int:
+        """Same result codes as `Gcra.check`, for the state of `key`."""
+        if n < 1:
+            raise ValueError("n must be at least 1")
+        extra: int = self.period_ns * (n - 1)
+        if extra > self.tau_ns:
+            return -1
+        tat: int = now_ns
+        if key in self.tats:
+            tat = self.tats[key]
+        earliest: int = tat + extra - self.tau_ns
+        if earliest < 0:
+            earliest = 0
+        if now_ns < earliest:
+            return earliest - now_ns
+        base: int = tat
+        if now_ns > base:
+            base = now_ns
+        self.tats[key] = base + self.period_ns * n
+        return 0
+
+    def allow(self, key: str, now_ns: int, n: int = 1) -> bool:
+        return self.check(key, now_ns, n) == 0
+
+    def purge(self, now_ns: int) -> int:
+        """Drop the keys that behave like a fresh key at `now_ns`; returns how many.
+
+        Dropping such a key never changes a later decision. Call it now and then so the
+        table does not grow with the number of distinct keys ever seen.
+        """
+        dead: list[str] = []
+        for k in self.tats:
+            if self.tats[k] <= now_ns:
+                dead.append(k)
+        for k in dead:
+            del self.tats[k]
+        return len(dead)
+
+    def size(self) -> int:
+        """Number of keys currently stored."""
+        return len(self.tats)

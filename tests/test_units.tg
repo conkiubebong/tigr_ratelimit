@@ -1,0 +1,90 @@
+﻿"""Known-answer and property tests for ratelimit (hand-computed cases)."""
+from ratelimit import Gcra, KeyedGcra, FailureLockout, ManualClock
+from ratelimit.bucket import TokenBucket, every, INF_DURATION
+
+S: int = 1000000000
+checks: int = 0
+
+
+def expect(cond: bool, what: str) -> None:
+    global checks
+    checks += 1
+    if not cond:
+        raise RuntimeError("FAILED: " + what)
+
+
+# GCRA: 1 per second, burst 3.
+g = Gcra(S, 3)
+expect(g.check(0) == 0 and g.check(0) == 0 and g.check(0) == 0, "burst of 3 passes at once")
+expect(g.check(0) == S, "4th cell must wait one period")
+expect(g.peek(0) == S, "peek does not change state")
+expect(g.check(S - 1) == 1, "one ns early")
+expect(g.check(S) == 0, "one period later one cell passes")
+expect(g.check(S) == S, "and the next waits again")
+expect(g.check(0, 4) == -1, "weight above burst never fits")
+g.reset()
+expect(g.check(5 * S, 3) == 0, "reset then a full-burst weight passes")
+expect(g.check(5 * S) == S, "weight 3 at 5s leaves one period of wait")
+expect(g.idle_at(5 * S + 3 * S), "idle after the debt is repaid")
+
+# Keyed + purge never changes a decision.
+a = KeyedGcra(S, 2)
+b = KeyedGcra(S, 2)
+now: int = 0
+for i in range(2000):
+    now += (i * 7919) % 700000000
+    key: str = "k" + str((i * 31) % 17)
+    if i % 50 == 0:
+        a.purge(now)
+    expect(a.check(key, now) == b.check(key, now), "purge keeps decisions")
+expect(a.size() <= b.size(), "purge shrinks the table")
+
+# Token bucket known answers (Go semantics).
+t = TokenBucket(2.0, 2)
+expect(t.allow_n(0, 2), "full bucket gives 2")
+expect(not t.allow_n(0, 1), "empty")
+expect(t.allow_n(S // 2, 1), "after 0.5s one token at 2/s")
+r = t.reserve(S // 2, 1)
+expect(r.ok and r.delay_from(S // 2) == S // 2, "reservation waits 0.5s")
+r.cancel_at(S // 2)
+expect(t.allow_n(S, 1), "cancel returned the token")
+expect(t.wait_ns(S, 3) == -1, "n above burst")
+t2 = TokenBucket(1.0, 1)
+t2.allow_n(0, 1)
+expect(t2.wait_ns(0, 1) == S, "wait for one token")
+t3 = TokenBucket(1.0, 1)
+t3.allow_n(0, 1)
+expect(t3.wait_ns(S, 1, S + 10) == 0, "token ready by then")
+expect(t3.wait_ns(S, 1, S + 10) == -1, "deadline shorter than the wait")
+inf = TokenBucket(every(0), 1)
+expect(inf.allow_n(0, 100), "infinite rate lets everything pass")
+expect(every(S) == 1.0, "every(1s) is 1 per second")
+
+# Lockout.
+lk = FailureLockout(3, S, 8 * S)
+keys: list[str] = ["ip:1", "user:x"]
+lk.fail(0, keys)
+lk.fail(0, keys)
+expect(lk.retry_after_secs(0, keys) == 0, "two free tries")
+lk.fail(0, keys)
+expect(lk.wait_ns(0, keys) == S, "third failure locks for the base time")
+lk.fail(S, keys)
+expect(lk.wait_ns(S, keys) == 2 * S, "doubles")
+lk.fail(3 * S, keys)
+lk.fail(7 * S, keys)
+expect(lk.wait_ns(7 * S, keys) == 8 * S, "capped at max")
+expect(lk.retry_after_secs(7 * S + 1, ["ip:1"]) == 8, "seconds count a started second")
+expect(lk.locked_count(7 * S) == 2, "two locked keys")
+lk.ok(["user:x"])
+expect(lk.wait_ns(7 * S, ["user:x"]) == 0, "success clears")
+lk.max_ns = 3 * S
+lk.fail(20 * S, ["ip:1"])
+expect(lk.wait_ns(20 * S, ["ip:1"]) == 3 * S, "new thresholds apply at once")
+
+c = ManualClock(5)
+c.advance(10)
+expect(c.now_ns() == 15, "manual clock")
+print(str(checks) + " unit checks passed")
+
+
+

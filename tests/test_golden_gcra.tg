@@ -1,0 +1,80 @@
+﻿"""Differential test: Tigr decisions must equal the Rust governor crate (GCRA) and the Go
+x/time/rate limiter over long pseudo-random schedules. The goldens hold a rolling hash of
+every decision, so one differing decision changes the hash."""
+from ratelimit import Gcra, KeyedGcra
+from golden_gcra import CASES as GCRA_CASES
+
+P: int = 1000000007
+
+
+class Lcg:
+    s: int
+
+    def __init__(self, seed: int) -> None:
+        self.s = seed
+
+    def next(self) -> int:
+        self.s = (self.s * 1103515245 + 12345) % 2147483648
+        return self.s >> 8
+
+    def wide(self, m: int) -> int:
+        a: int = self.next()
+        b: int = self.next()
+        return ((a << 23) | b) % m
+
+
+def fold(h: int, v: int) -> int:
+    return (h * 31 + (v + 1) % P) % P
+
+
+def gen_gap(r: Lcg, maxgap: int) -> int:
+    a: int = r.next()
+    if a % 5 == 0:
+        return 0
+    if a % 97 == 0:
+        return r.wide(maxgap * 40)
+    return r.wide(maxgap)
+
+
+def gen_n(r: Lcg, maxn: int) -> int:
+    if maxn <= 1:
+        return 1
+    if r.next() % 4 != 0:
+        return 1
+    return 1 + r.next() % (maxn + 2)
+
+
+failures: int = 0
+
+for c in GCRA_CASES:
+    period: int = c[0]
+    burst: int = c[1]
+    steps: int = c[2]
+    keys: int = c[6]
+    r = Lcg(c[3])
+    direct = Gcra(period, burst)
+    keyed = KeyedGcra(period, burst)
+    h: int = 0
+    allowed: int = 0
+    now: int = 0
+    for i in range(steps):
+        now += gen_gap(r, c[4])
+        n: int = gen_n(r, c[5])
+        res: int = 0
+        if keys > 0:
+            k: int = r.next() % keys
+            res = keyed.check(str(k), now, n)
+        else:
+            res = direct.check(now, n)
+        if res == 0:
+            allowed += 1
+        h = fold(h, res)
+    ok: bool = h == c[7] and allowed == c[8]
+    print("governor GCRA period=" + str(period) + " burst=" + str(burst) + " steps=" + str(steps) + " keys=" + str(keys) + ": " + ("PASS" if ok else "FAIL hash=" + str(h) + " allowed=" + str(allowed)))
+    if not ok:
+        failures += 1
+
+if failures > 0:
+    raise RuntimeError("differential failures: " + str(failures))
+print("ALL DIFFERENTIAL TESTS PASSED")
+

@@ -1,0 +1,16 @@
+﻿"""Clocks. `ManualClock` is the fake used by tests; `SystemClock` reads the runtime."""
+
+
+class ManualClock:
+    """A clock that only moves when told to."""
+
+    ns: int
+
+    def __init__(self, start_ns: int = 0) -> None:
+        self.ns = start_ns
+
+    def now_ns(self) -> int:
+        return self.ns
+
+    def advance(self, d_ns: int) -> None:
+        self.ns += d_ns

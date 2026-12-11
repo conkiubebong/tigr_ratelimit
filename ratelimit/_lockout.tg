@@ -1,0 +1,97 @@
+﻿"""Escalating lockout after repeated failures (password guessing, bad handshakes).
+
+Each key (an IP, an account name, ...) may fail `free_tries` times without penalty. Every
+failure from then on locks the key for `base_ns`, doubling per extra failure up to
+`max_ns`. Pass several keys to one call to charge or check them together, for example the
+client address and the account name, so a changed address does not reset the account.
+The thresholds are plain attributes: change them at any time and the next call sees them.
+Times are integer nanoseconds from a caller-owned clock.
+"""
+
+
+class FailureLockout:
+    free_tries: int
+    base_ns: int
+    max_ns: int
+    forget_after_ns: int
+    max_entries: int
+    fails: dict[str, int]
+    until_ns: dict[str, int]
+    last_ns: dict[str, int]
+
+    def __init__(self, free_tries: int, base_ns: int, max_ns: int, forget_after_ns: int = 3600000000000, max_entries: int = 20000) -> None:
+        self.free_tries = free_tries
+        self.base_ns = base_ns
+        self.max_ns = max_ns
+        self.forget_after_ns = forget_after_ns
+        self.max_entries = max_entries
+        self.fails = {}
+        self.until_ns = {}
+        self.last_ns = {}
+
+    def wait_ns(self, now_ns: int, keys: list[str]) -> int:
+        """Longest remaining lock over `keys` in ns (0 = free to try)."""
+        wait: int = 0
+        for k in keys:
+            if k in self.until_ns:
+                left: int = self.until_ns[k] - now_ns
+                if left > wait:
+                    wait = left
+        return wait
+
+    def retry_after_secs(self, now_ns: int, keys: list[str]) -> int:
+        """Remaining lock rounded up to whole seconds, counting a started second (0 = free)."""
+        w: int = self.wait_ns(now_ns, keys)
+        if w <= 0:
+            return 0
+        return w // 1000000000 + 1
+
+    def fail(self, now_ns: int, keys: list[str]) -> None:
+        """Record one failure for every key and lock the keys that ran out of free tries."""
+        if len(self.fails) > self.max_entries:
+            self.purge(now_ns)
+        for k in keys:
+            n: int = 1
+            if k in self.fails:
+                n = self.fails[k] + 1
+            self.fails[k] = n
+            self.last_ns[k] = now_ns
+            if n >= self.free_tries:
+                shift: int = n - self.free_tries
+                if shift > 10:
+                    shift = 10
+                lock: int = self.base_ns << shift
+                if lock > self.max_ns or lock <= 0:
+                    lock = self.max_ns
+                self.until_ns[k] = now_ns + lock
+
+    def ok(self, keys: list[str]) -> None:
+        """A success clears the records of the keys."""
+        for k in keys:
+            if k in self.fails:
+                del self.fails[k]
+            if k in self.until_ns:
+                del self.until_ns[k]
+            if k in self.last_ns:
+                del self.last_ns[k]
+
+    def locked_count(self, now_ns: int) -> int:
+        """Number of keys locked right now."""
+        n: int = 0
+        for k in self.until_ns:
+            if self.until_ns[k] > now_ns:
+                n += 1
+        return n
+
+    def purge(self, now_ns: int) -> int:
+        """Forget keys whose last failure is older than `forget_after_ns`."""
+        dead: list[str] = []
+        for k in self.last_ns:
+            if now_ns - self.last_ns[k] > self.forget_after_ns:
+                dead.append(k)
+        for k in dead:
+            del self.fails[k]
+            del self.last_ns[k]
+            if k in self.until_ns:
+                del self.until_ns[k]
+        return len(dead)

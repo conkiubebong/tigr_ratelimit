@@ -1,0 +1,35 @@
+﻿"""Throughput of the limiters on the real clock. Build with --release and run."""
+import time
+from ratelimit import Gcra, KeyedGcra, TokenBucket
+
+N: int = 2000000
+t0: float = time.monotonic()
+g = Gcra(1000, 100)
+ok: int = 0
+now: int = 0
+for i in range(N):
+    now += 700
+    if g.check(now, 1) == 0:
+        ok += 1
+d1: float = time.monotonic() - t0
+print("Gcra.check: " + str(int(float(N) / d1)) + " decisions/s (" + str(ok) + " allowed)")
+
+t0 = time.monotonic()
+kg = KeyedGcra(1000, 5)
+now = 0
+for i in range(N):
+    now += 100
+    if kg.check("k" + str(i % 1000), now, 1) == 0:
+        ok += 1
+d2: float = time.monotonic() - t0
+print("KeyedGcra.check (1000 keys, incl. key building): " + str(int(float(N) / d2)) + " decisions/s")
+
+t0 = time.monotonic()
+tb = TokenBucket(1000000.0, 100)
+now = 0
+for i in range(N):
+    now += 700
+    if tb.allow_n(now, 1):
+        ok += 1
+d3: float = time.monotonic() - t0
+print("TokenBucket.allow_n: " + str(int(float(N) / d3)) + " decisions/s")

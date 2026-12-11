@@ -1,0 +1,178 @@
+﻿"""Token bucket, behaviorally identical to Go `golang.org/x/time/rate` Limiter
+(BSD-3-Clause, v0.16.0): float tokens, reservations that can be cancelled, runtime
+changes of rate and burst. Times are integer nanoseconds from a caller-owned clock.
+"""
+
+INF_LIMIT: float = 1.7976931348623157e308
+INF_DURATION: int = 9223372036854775807
+_MAX_I64_F: float = 9223372036854775807.0
+
+
+def _seconds(d_ns: int) -> float:
+    """Go's Duration.Seconds(): whole seconds plus the remainder, truncating toward zero."""
+    if d_ns < 0:
+        return -_seconds(-d_ns)
+    return float(d_ns // 1000000000) + float(d_ns % 1000000000) / 1000000000.0
+
+
+def every(interval_ns: int) -> float:
+    """Rate (events per second) for one event every `interval_ns` (Go `rate.Every`)."""
+    if interval_ns <= 0:
+        return INF_LIMIT
+    return 1.0 / _seconds(interval_ns)
+
+
+class Reservation:
+    """The right to act at `time_to_act_ns`; `cancel_at` hands unused tokens back."""
+
+    ok: bool
+    tokens: int
+    time_to_act_ns: int
+    limit: float
+    bucket: TokenBucket
+
+    def __init__(self, bucket: TokenBucket, ok: bool, tokens: int, time_to_act_ns: int, limit: float) -> None:
+        self.bucket = bucket
+        self.ok = ok
+        self.tokens = tokens
+        self.time_to_act_ns = time_to_act_ns
+        self.limit = limit
+
+    def delay_from(self, now_ns: int) -> int:
+        """Nanoseconds to wait from `now_ns` (INF_DURATION when not ok)."""
+        if not self.ok:
+            return INF_DURATION
+        d: int = self.time_to_act_ns - now_ns
+        if d < 0:
+            return 0
+        return d
+
+    def cancel_at(self, now_ns: int) -> None:
+        """Give the tokens back as far as later reservations allow (Go `CancelAt`)."""
+        if not self.ok:
+            return
+        b: TokenBucket = self.bucket
+        if b.limit == INF_LIMIT or self.tokens == 0 or self.time_to_act_ns < now_ns:
+            return
+        restore: float = float(self.tokens) - _tokens_from_duration(self.limit, b.last_event_ns - self.time_to_act_ns)
+        if restore <= 0.0:
+            return
+        tokens: float = b.advance(now_ns)
+        tokens += restore
+        if tokens > float(b.burst):
+            tokens = float(b.burst)
+        b.last_ns = now_ns
+        b.has_last = True
+        b.tokens = tokens
+        if self.time_to_act_ns == b.last_event_ns:
+            prev: int = self.time_to_act_ns + _duration_from_tokens(self.limit, float(-self.tokens))
+            if not (prev < now_ns):
+                b.last_event_ns = prev
+
+
+def _duration_from_tokens(limit: float, tokens: float) -> int:
+    if limit <= 0.0:
+        return INF_DURATION
+    d: float = (tokens / limit) * 1000000000.0
+    if d > _MAX_I64_F:
+        return INF_DURATION
+    return int(d)
+
+
+def _tokens_from_duration(limit: float, d_ns: int) -> float:
+    if limit <= 0.0:
+        return 0.0
+    return _seconds(d_ns) * limit
+
+
+class TokenBucket:
+    """Bucket of `burst` tokens refilled at `limit` tokens per second."""
+
+    limit: float
+    burst: int
+    tokens: float
+    last_ns: int
+    has_last: bool
+    last_event_ns: int
+
+    def __init__(self, limit: float, burst: int) -> None:
+        self.limit = limit
+        self.burst = burst
+        self.tokens = float(burst)
+        self.last_ns = 0
+        self.has_last = False
+        self.last_event_ns = 0
+
+    def advance(self, now_ns: int) -> float:
+        """Tokens available at `now_ns`; does not change the bucket."""
+        elapsed: int = INF_DURATION
+        if self.has_last:
+            last: int = self.last_ns
+            if now_ns < last:
+                last = now_ns
+            elapsed = now_ns - last
+        tokens: float = self.tokens + _tokens_from_duration(self.limit, elapsed)
+        if tokens > float(self.burst):
+            tokens = float(self.burst)
+        return tokens
+
+    def tokens_at(self, now_ns: int) -> float:
+        return self.advance(now_ns)
+
+    def reserve_n(self, now_ns: int, n: int, max_wait_ns: int = 9223372036854775807) -> Reservation:
+        """Reserve `n` tokens, allowing a wait of at most `max_wait_ns` (Go `reserveN`)."""
+        if self.limit == INF_LIMIT:
+            return Reservation(self, True, n, now_ns, self.limit)
+        tokens: float = self.advance(now_ns)
+        tokens -= float(n)
+        wait: int = 0
+        if tokens < 0.0:
+            wait = _duration_from_tokens(self.limit, -tokens)
+        ok: bool = n <= self.burst and wait <= max_wait_ns
+        r: Reservation = Reservation(self, ok, 0, 0, self.limit)
+        if ok:
+            r.tokens = n
+            r.time_to_act_ns = now_ns + wait
+            self.last_ns = now_ns
+            self.has_last = True
+            self.tokens = tokens
+            self.last_event_ns = r.time_to_act_ns
+        return r
+
+    def reserve(self, now_ns: int, n: int = 1) -> Reservation:
+        """Reserve with no wait limit (Go `ReserveN`)."""
+        return self.reserve_n(now_ns, n, INF_DURATION)
+
+    def allow_n(self, now_ns: int, n: int = 1) -> bool:
+        """True and consume `n` tokens when they are available right now."""
+        return self.reserve_n(now_ns, n, 0).ok
+
+    def wait_ns(self, now_ns: int, n: int, deadline_ns: int = -1) -> int:
+        """Reserve `n` tokens for a caller that will sleep; returns the sleep in ns.
+
+        Returns -1 when `n` exceeds the burst or the wait would pass `deadline_ns`
+        (an absolute time; -1 = no deadline). Nothing is consumed in that case.
+        """
+        if n > self.burst and self.limit != INF_LIMIT:
+            return -1
+        limit_wait: int = INF_DURATION
+        if deadline_ns >= 0:
+            limit_wait = deadline_ns - now_ns
+        r: Reservation = self.reserve_n(now_ns, n, limit_wait)
+        if not r.ok:
+            return -1
+        return r.delay_from(now_ns)
+
+    def set_limit_at(self, now_ns: int, new_limit: float) -> None:
+        tokens: float = self.advance(now_ns)
+        self.last_ns = now_ns
+        self.has_last = True
+        self.tokens = tokens
+        self.limit = new_limit
+
+    def set_burst_at(self, now_ns: int, new_burst: int) -> None:
+        tokens: float = self.advance(now_ns)
+        self.last_ns = now_ns
+        self.has_last = True
+        self.tokens = tokens
+        self.burst = new_burst

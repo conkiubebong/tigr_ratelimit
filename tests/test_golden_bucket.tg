@@ -1,0 +1,103 @@
+﻿"""Differential test: Tigr decisions must equal the Rust governor crate (GCRA) and the Go
+x/time/rate limiter over long pseudo-random schedules. The goldens hold a rolling hash of
+every decision, so one differing decision changes the hash."""
+import math
+from ratelimit.bucket import TokenBucket
+from golden_rate import CASES as RATE_CASES
+
+P: int = 1000000007
+
+
+class Lcg:
+    s: int
+
+    def __init__(self, seed: int) -> None:
+        self.s = seed
+
+    def next(self) -> int:
+        self.s = (self.s * 1103515245 + 12345) % 2147483648
+        return self.s >> 8
+
+    def wide(self, m: int) -> int:
+        a: int = self.next()
+        b: int = self.next()
+        return ((a << 23) | b) % m
+
+
+def fold(h: int, v: int) -> int:
+    return (h * 31 + (v + 1) % P) % P
+
+
+def gen_gap(r: Lcg, maxgap: int) -> int:
+    a: int = r.next()
+    if a % 5 == 0:
+        return 0
+    if a % 97 == 0:
+        return r.wide(maxgap * 40)
+    return r.wide(maxgap)
+
+
+def gen_n(r: Lcg, maxn: int) -> int:
+    if maxn <= 1:
+        return 1
+    if r.next() % 4 != 0:
+        return 1
+    return 1 + r.next() % (maxn + 2)
+
+
+failures: int = 0
+
+for q in RATE_CASES:
+    lim: float = q[0]
+    burst2: int = q[1]
+    steps2: int = q[2]
+    mix: int = q[6]
+    r2 = Lcg(q[3])
+    tb = TokenBucket(lim, burst2)
+    h2: int = 0
+    allowed2: int = 0
+    t: int = 1700000000000000000
+    for i in range(steps2):
+        t += gen_gap(r2, q[4])
+        n2: int = gen_n(r2, q[5])
+        op: int = 0
+        if mix >= 1:
+            op = r2.next() % 4
+        if op < 2:
+            if tb.allow_n(t, n2):
+                allowed2 += 1
+                h2 = fold(h2, 1)
+            else:
+                h2 = fold(h2, 0)
+        else:
+            rv = tb.reserve(t, n2)
+            if not rv.ok:
+                h2 = fold(h2, -1)
+            else:
+                d: int = rv.delay_from(t)
+                h2 = fold(h2, d)
+                if op == 3:
+                    ct: int = t + r2.wide(d * 2 + 1)
+                    rv.cancel_at(ct)
+                    h2 = fold(h2, 7)
+        if mix == 2 and r2.next() % 50 == 0:
+            w: int = r2.next() % 3
+            if w == 0:
+                tb.set_limit_at(t, float(1 + r2.next() % 200))
+            elif w == 1:
+                tb.set_burst_at(t, 1 + r2.next() % 15)
+            else:
+                tb.set_limit_at(t, lim)
+        tok: float = tb.tokens_at(t)
+        if tok > 1000000000000.0:
+            tok = 1000000000000.0
+        h2 = fold(h2, math.floor(tok * 1000000.0))
+    ok2: bool = h2 == q[7] and allowed2 == q[8]
+    print("x/time/rate limit=" + str(lim) + " burst=" + str(burst2) + " steps=" + str(steps2) + " mix=" + str(mix) + ": " + ("PASS" if ok2 else "FAIL hash=" + str(h2) + " allowed=" + str(allowed2)))
+    if not ok2:
+        failures += 1
+
+if failures > 0:
+    raise RuntimeError("differential failures: " + str(failures))
+print("ALL DIFFERENTIAL TESTS PASSED")
+

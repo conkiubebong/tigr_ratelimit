@@ -1,0 +1,63 @@
+﻿"""FailureLockout against the transcribed Go reference (see gen/lockout/main.go)."""
+from ratelimit import FailureLockout
+from golden_lockout import CASES
+
+P: int = 1000000007
+
+
+class Lcg:
+    s: int
+
+    def __init__(self, seed: int) -> None:
+        self.s = seed
+
+    def next(self) -> int:
+        self.s = (self.s * 1103515245 + 12345) % 2147483648
+        return self.s >> 8
+
+    def wide(self, m: int) -> int:
+        a: int = self.next()
+        b: int = self.next()
+        return ((a << 23) | b) % m
+
+
+def fold(h: int, v: int) -> int:
+    return (h * 31 + (v + 1) % P) % P
+
+
+failures: int = 0
+for c in CASES:
+    lk = FailureLockout(c[0], c[1], c[2], c[8], c[7])
+    r = Lcg(c[4])
+    h: int = 0
+    now: int = 1700000000000000000
+    for i in range(c[3]):
+        now += r.wide(c[5])
+        k1: str = "a" + str(r.next() % c[6])
+        k2: str = "b" + str(r.next() % c[6])
+        two: bool = r.next() % 2 == 0
+        keys: list[str] = [k1]
+        if two:
+            keys.append(k2)
+        op: int = r.next() % 10
+        if op < 4:
+            w: int = lk.retry_after_secs(now, keys)
+            h = fold(h, w)
+            if w == 0:
+                lk.fail(now, keys)
+        elif op < 6:
+            h = fold(h, lk.retry_after_secs(now, keys))
+        elif op == 6:
+            lk.ok(keys)
+        elif op == 7:
+            h = fold(h, lk.locked_count(now))
+        else:
+            lk.fail(now, keys)
+        h = fold(h, lk.retry_after_secs(now, [k1, k2]))
+    ok: bool = h == c[9]
+    print("lockout free=" + str(c[0]) + " steps=" + str(c[3]) + ": " + ("PASS" if ok else "FAIL hash=" + str(h)))
+    if not ok:
+        failures += 1
+if failures > 0:
+    raise RuntimeError("lockout differential failures: " + str(failures))
+print("LOCKOUT DIFFERENTIAL PASSED")

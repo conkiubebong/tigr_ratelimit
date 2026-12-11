@@ -1,0 +1,12 @@
+﻿"""Rate limiting for network programs: GCRA, token bucket, failure lockout.
+
+The float token bucket lives in `ratelimit.bucket` (it needs floating point, which the Linux back end of DaoMai 0.2.4 does not compile yet).
+
+Every limiter is a state machine over integer nanoseconds that the caller supplies, so a
+decision depends only on the call sequence. `ratelimit.system.SystemClock` reads the real clock.
+"""
+from ._gcra import Gcra, KeyedGcra, ALLOWED, INSUFFICIENT
+from ._lockout import FailureLockout
+from ._clock import ManualClock
+
+
