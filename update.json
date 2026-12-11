@@ -1,0 +1,10 @@
+{
+  "name": "tigr-ratelimit",
+  "description": "Rate limiting for network programs: GCRA, token bucket, escalating failure lockout; time-injected state machines.",
+  "latest": "",
+  "versions": {},
+  "imports": [
+    "ratelimit"
+  ],
+  "verified_targets": []
+}
