@@ -1,6 +1,7 @@
 ﻿"""Throughput of the limiters on the real clock. Build with --release and run."""
 import time
-from ratelimit import Gcra, KeyedGcra, TokenBucket
+from ratelimit import Gcra, KeyedGcra
+from ratelimit.bucket import TokenBucket
 
 N: int = 2000000
 t0: float = time.monotonic()
