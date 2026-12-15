@@ -4,8 +4,16 @@
   "summary": "Rate limiting state machines: GCRA (Rust governor), token bucket with reservations (Go x/time/rate) and escalating failure lockout; time is passed in.",
   "domain": "concurrency-utils",
   "use_when": "Use it to throttle requests or lock out repeated login failures; use tigr_retry for retrying calls with backoff.",
-  "keywords": ["rate limit", "gcra", "token bucket", "throttle", "lockout", "governor", "quota"],
-  "latest": "v0.2.0",
+  "keywords": [
+    "rate limit",
+    "gcra",
+    "token bucket",
+    "throttle",
+    "lockout",
+    "governor",
+    "quota"
+  ],
+  "latest": "v0.2.1",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-ratelimit/releases/download/v0.1.0/tigr-ratelimit-v0.1.0.zip",
@@ -15,6 +23,12 @@
     },
     "v0.2.0": {
       "url": "https://github.com/conkiubebong/tigr_ratelimit/releases/download/v0.2.0/tigr_ratelimit-v0.2.0.zip",
+      "sha256": "7f9f14c9b57ef9ae2bb130c4d26843155df4bae01ba19106922a02ccf298dae7",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.2.1": {
+      "url": "https://github.com/conkiubebong/tigr_ratelimit/releases/download/v0.2.1/tigr_ratelimit-v0.2.1.zip",
       "sha256": "7f9f14c9b57ef9ae2bb130c4d26843155df4bae01ba19106922a02ccf298dae7",
       "date": "2026-12-15",
       "dependencies": {}
