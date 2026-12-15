@@ -1,5 +1,5 @@
 {
-  "name": "tigr-ratelimit",
+  "name": "tigr_ratelimit",
   "description": "Rate limiting for network programs: GCRA, token bucket, escalating failure lockout; time-injected state machines.",
   "latest": "v0.1.0",
   "versions": {

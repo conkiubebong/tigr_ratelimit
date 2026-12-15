@@ -1,11 +1,11 @@
-﻿# tigr-ratelimit
+﻿# tigr_ratelimit
 
 Rate limiting for network programs: GCRA (the algorithm of Rust `governor`), a token bucket with reservations (Go `x/time/rate`), and an escalating failure lockout for login guards. You pass the time in as integer nanoseconds, so every decision depends only on the call sequence and is easy to test. Tested on Windows x64 and Linux x64.
 
 ## Install
 
 ```sh
-daomai install tigr-ratelimit
+daomai install tigr_ratelimit
 ```
 
 ## Quick start

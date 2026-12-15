@@ -1,4 +1,4 @@
-# tigr-ratelimit documentation
+# tigr_ratelimit documentation
 
 Every limiter is a state machine over integer nanoseconds that the caller supplies. No limiter reads a real clock; only `ratelimit.system` does. Symbols starting with `_` are internal.
 

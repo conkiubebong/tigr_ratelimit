@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-ratelimit` exposes `import ratelimit`.
+Distribution `tigr_ratelimit` exposes `import ratelimit`.
 
 | Capability | Public API | Verified targets |
 | --- | --- | --- |
