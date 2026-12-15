@@ -1,6 +1,10 @@
 {
   "name": "tigr_ratelimit",
   "description": "Rate limiting for network programs: GCRA, token bucket, escalating failure lockout; time-injected state machines.",
+  "summary": "Rate limiting state machines: GCRA (Rust governor), token bucket with reservations (Go x/time/rate) and escalating failure lockout; time is passed in.",
+  "domain": "concurrency-utils",
+  "use_when": "Use it to throttle requests or lock out repeated login failures; use tigr_retry for retrying calls with backoff.",
+  "keywords": ["rate limit", "gcra", "token bucket", "throttle", "lockout", "governor", "quota"],
   "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {

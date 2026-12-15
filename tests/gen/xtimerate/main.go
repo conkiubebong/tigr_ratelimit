@@ -1,4 +1,4 @@
-﻿// Generates golden vectors for tigr-ratelimit from golang.org/x/time/rate (token bucket).
+﻿// Generates golden vectors for tigr_ratelimit from golang.org/x/time/rate (token bucket).
 // Run inside this folder: go mod tidy; go run .
 package main
 

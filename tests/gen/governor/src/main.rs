@@ -1,4 +1,4 @@
-﻿// Generates golden vectors for tigr-ratelimit from the governor crate (GCRA).
+﻿// Generates golden vectors for tigr_ratelimit from the governor crate (GCRA).
 // Run: cargo run --quiet   (Cargo.toml: governor = "0.10.4")
 use governor::clock::{Clock, FakeRelativeClock};
 use governor::{Quota, RateLimiter};
