@@ -1,12 +1,18 @@
 {
   "name": "tigr_ratelimit",
   "description": "Rate limiting for network programs: GCRA, token bucket, escalating failure lockout; time-injected state machines.",
-  "latest": "v0.1.0",
+  "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-ratelimit/releases/download/v0.1.0/tigr-ratelimit-v0.1.0.zip",
       "sha256": "5ae77d88fc013fea1cfa2e1518a0563fa88d38a7b8ae7e2e7394c6c8dbdd2c9f",
       "date": "2026-12-12",
+      "dependencies": {}
+    },
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_ratelimit/releases/download/v0.2.0/tigr_ratelimit-v0.2.0.zip",
+      "sha256": "7f9f14c9b57ef9ae2bb130c4d26843155df4bae01ba19106922a02ccf298dae7",
+      "date": "2026-12-15",
       "dependencies": {}
     }
   },
@@ -14,7 +20,6 @@
     "ratelimit"
   ],
   "verified_targets": [
-    "windows-x64",
-    "linux-x64"
+    "windows-x64"
   ]
 }
